@@ -24,5 +24,14 @@
     <key name="portrait-height" type="i">
       <default>16</default>
     </key>
+    <key name="extra-keys-position" type="s">
+      <choices>
+        <choice value="auto"/>
+        <choice value="bottom"/>
+        <choice value="left"/>
+        <choice value="right"/>
+      </choices>
+      <default>"auto"</default>
+    </key>
   </schema>
 </schemalist>

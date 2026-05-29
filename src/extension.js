@@ -31,21 +31,95 @@ let settings;
 //                                                    a NUMBER because it is passed
 //                                                    straight to keyvalPress().
 // ---------------------------------------------------------------------------
-const EXTRA_ROW = [
-  {label: 'Esc',   keyval: '0xff1b', width: 1.5},
-  {label: 'Tab',   keyval: '0xff09', width: 1.5},
-  {label: 'Ctrl',  action: 'modifier', keyval: 0xffe3},
-  {label: 'Alt',   action: 'modifier', keyval: 0xffe9},
-  {label: 'Super', action: 'modifier', keyval: 0xffeb},
-  {label: '←',     keyval: '0xff51'},
-  {label: '↑',     keyval: '0xff52'},
-  {label: '↓',     keyval: '0xff54'},
-  {label: '→',     keyval: '0xff53'},
+// Each set is a 3-grid-unit-wide block, one entry per keyboard row. Every row's
+// block is padded to the same width so the native letters stay aligned.
+//   - string key: { strings: ['|'] }  -> native 'commit' signal.
+const BLOCK_COLS = 3;
+
+// Keys that send a keyval go through a custom action (not native's keyval path)
+// so we can forward any held modifiers around the keypress — native's keyval
+// handler ignores modifiers, so Alt+Tab, Ctrl+arrow etc. wouldn't fire. Their
+// keyval is a NUMBER (passed straight to keyvalPress).
+const COMBO_ACTION = 'eosk-combo';
+function comboKey(keyval, opts) {
+  return {action: COMBO_ACTION, keyval, width: 1, ...opts};
+}
+
+// Standard set (text fields): Esc/Tab/Ctrl/Alt/Super + an inverted-T arrow
+// cluster (↑ centred over ↓).
+const TEXT_COLUMNS = [
+  [comboKey(0xff1b, {label: 'Esc'}), comboKey(0xff09, {label: 'Tab'}),
+   {label: 'Ctrl', action: 'modifier', keyval: 0xffe3, width: 1}],
+  [{label: 'Alt', action: 'modifier', keyval: 0xffe9, width: 1},
+   {label: 'Super', action: 'modifier', keyval: 0xffeb, width: 2}],
+  // Arrows use the native symbolic icons (go-up/down/previous/next) so they
+  // blend in. ↑ is centred over ↓ (leftOffset 1 → middle column); the row's
+  // remaining width is absorbed by padding the first native key.
+  [comboKey(0xff52, {iconName: 'go-up-symbolic', leftOffset: 1})],
+  [comboKey(0xff51, {iconName: 'go-previous-symbolic'}),
+   comboKey(0xff54, {iconName: 'go-down-symbolic'}),
+   comboKey(0xff53, {iconName: 'go-next-symbolic'})],
 ];
 
-// Build fresh key objects each call so native code can't mutate our template.
-function makeExtraRow() {
-  return EXTRA_ROW.map(k => ({...k}));
+// Terminal set: the native terminal (-extended) layout already provides
+// Esc/Tab/Ctrl/Alt and arrows, so we drop those (no duplication) and offer keys
+// it lacks: navigation + common shell symbols.
+const TERM_COLUMNS = [
+  [comboKey(0xff50, {label: 'Home', width: 1.5}), comboKey(0xff57, {label: 'End', width: 1.5})],
+  [comboKey(0xff55, {label: 'PgUp', width: 1.5}), comboKey(0xff56, {label: 'PgDn', width: 1.5})],
+  [{strings: ['|'], width: 1}, {strings: ['~'], width: 1}, {strings: ['`'], width: 1}],
+  [{strings: ['/'], width: 1}, {strings: ['-'], width: 1}, {strings: ['_'], width: 1}],
+];
+
+// Forward held modifiers around a keyval press, mirroring the native commit
+// path, so combos like Alt+Tab fire. Then clear the latched modifiers.
+function wireCombo(keyboard, keyActor, keyval) {
+  keyActor.connect('released', () => {
+    const kc = keyboard._keyboardController;
+    kc._forwardModifiers(keyboard._modifiers, Clutter.EventType.KEY_PRESS);
+    kc.keyvalPress(keyval);
+    kc.keyvalRelease(keyval);
+    kc._forwardModifiers(keyboard._modifiers, Clutter.EventType.KEY_RELEASE);
+    keyboard._disableAllModifiers();
+  });
+}
+
+function columnsFor(purpose) {
+  return purpose === Clutter.InputContentPurpose.TERMINAL ? TERM_COLUMNS : TEXT_COLUMNS;
+}
+
+// Fresh key objects per use (incl. a fresh strings array, which native mutates).
+function cloneKey(k) {
+  const c = {...k};
+  if (k.strings)
+    c.strings = [...k.strings];
+  return c;
+}
+function rowExtras(columns, rowIndex) {
+  return (columns[rowIndex] || []).map(cloneKey);
+}
+// The same keys flattened into one row (used in 'bottom'/portrait mode), with
+// the centring offsets dropped so there are no gaps.
+function flattenRow(columns) {
+  return columns.flat().map(k => {
+    const c = cloneKey(k);
+    delete c.leftOffset;
+    return c;
+  });
+}
+
+// For right-hand placement: pad each row out to this many grid units before
+// the block, so the right column stays vertically aligned across rows.
+const RIGHT_TARGET_COLS = 11;
+
+// Resolve the configured placement, expanding 'auto' by orientation.
+function resolvePosition() {
+  let pos = settings.get_string('extra-keys-position');
+  if (pos === 'auto') {
+    const m = Main.layoutManager.keyboardMonitor;
+    pos = (m && m.width > m.height) ? 'left' : 'bottom'; // landscape→side, portrait→row
+  }
+  return pos;
 }
 
 // Indicator
@@ -195,26 +269,92 @@ export default class enhancedosk extends Extension {
         };
       });
 
-    // Graft the extra row onto every text layout, reusing native key wiring.
+    // Decide placement for this build; left/right are done per-row in
+    // _addRowKeys, bottom is appended as a whole row after the native build.
     this._injectionManager.overrideMethod(
       Keyboard.Keyboard.prototype, '_updateLayout',
       originalMethod => {
         return function (groupName, purpose) {
-          originalMethod.call(this, groupName, purpose);
-
-          // Only the normal text keyboard, not the digits/number/phone/
+          // Only augment the text keyboard, not the digits/number/phone/
           // email/url keypads (which have their own purpose-specific models).
           const P = Clutter.InputContentPurpose;
           const isText = purpose === P.NORMAL || purpose === P.ALPHA ||
             purpose === P.PASSWORD || purpose === P.TERMINAL;
-          if (!isText || !this._layers)
-            return;
 
-          for (const levelName in this._layers) {
-            const levelLayout = this._layers[levelName];
-            levelLayout.appendRow();
-            this._addRowKeys(makeExtraRow(), levelLayout, isText);
+          this._eoskMode = isText ? resolvePosition() : 'off';
+          this._eoskColumns = columnsFor(purpose);
+          this._eoskLayout = null;
+          this._eoskRow = 0;
+
+          originalMethod.call(this, groupName, purpose);
+
+          if (this._eoskMode === 'bottom' && this._layers) {
+            for (const levelName in this._layers) {
+              const levelLayout = this._layers[levelName];
+              levelLayout.appendRow();
+              this._eoskBottomRow = true;
+              this._addRowKeys(flattenRow(this._eoskColumns), levelLayout, isText);
+              this._eoskBottomRow = false;
+            }
           }
+        };
+      });
+
+    // For left/right placement, prepend/append the per-row block. A new
+    // KeyContainer marks a new level, so the row counter restarts there.
+    this._injectionManager.overrideMethod(
+      Keyboard.Keyboard.prototype, '_addRowKeys',
+      originalMethod => {
+        return function (keys, layout, emojiVisible) {
+          const mode = this._eoskMode;
+          let mine = null;   // our key descriptors added in this call, in order
+          let atEnd = false; // appended (right) vs prepended/whole (left/bottom)
+
+          if (mode === 'left' || mode === 'right') {
+            if (this._eoskLayout !== layout) {
+              this._eoskLayout = layout;
+              this._eoskRow = 0;
+            }
+            const extras = rowExtras(this._eoskColumns, this._eoskRow++);
+            if (extras.length) {
+              if (mode === 'left') {
+                // Pad the first native key so the letters always begin at
+                // column BLOCK_COLS, whatever this row's block width is.
+                const used = extras.reduce(
+                  (s, k) => s + (k.leftOffset ?? 0) + (k.width ?? 1), 0);
+                const pad = Math.max(0, BLOCK_COLS - used);
+                keys = keys.map((k, i) =>
+                  i === 0 ? {...k, leftOffset: (k.leftOffset ?? 0) + pad} : k);
+                keys = [...extras, ...keys];
+              } else {
+                // Right: push the block flush to a fixed column to stay aligned.
+                const native = keys.reduce(
+                  (s, k) => s + (k.width ?? 1) + (k.leftOffset ?? 0), 0);
+                const pad = Math.max(0, RIGHT_TARGET_COLS - native);
+                extras[0].leftOffset = (extras[0].leftOffset ?? 0) + pad;
+                keys = [...keys, ...extras];
+                atEnd = true;
+              }
+              mine = extras;
+            }
+          } else if (mode === 'bottom' && this._eoskBottomRow) {
+            // _updateLayout routes our flattened bottom row through here.
+            mine = keys;
+          }
+
+          const before = layout.get_n_children();
+          const ret = originalMethod.call(this, keys, layout, emojiVisible);
+
+          // Wire modifier-forwarding onto the keyval keys we added.
+          if (mine) {
+            const added = layout.get_children().slice(before);
+            const block = atEnd ? added.slice(-mine.length) : added.slice(0, mine.length);
+            mine.forEach((desc, i) => {
+              if (desc.action === COMBO_ACTION && block[i])
+                wireCombo(this, block[i], desc.keyval);
+            });
+          }
+          return ret;
         };
       });
   }
