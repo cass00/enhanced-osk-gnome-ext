@@ -4,7 +4,7 @@ Makes Gnome's OnScreen Keyboard more usable.
 
 Features:
 * Adds extra keys to the OSK: Esc, Tab, Ctrl, Alt, Super and arrow keys
-* Supports key combinations like `Ctrl + C`, `Alt + Tab`, `Ctrl + Shift + C`, etc.
+* Supports key combinations like `Ctrl + C`, `Alt + Tab`, `Ctrl + Left`, etc.
 * Works with **every** keyboard layout automatically — the keys are grafted onto
   whatever layout GNOME loads, so there's no per-language layout to maintain
 * Configurable placement: a bottom row, or a column down the left/right side,

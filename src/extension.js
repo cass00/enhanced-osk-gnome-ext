@@ -186,22 +186,23 @@ export default class enhancedosk extends Extension {
     this.tryDestroyKeyboard();
     this.enable_overrides();
 
-    settings.connect("changed::show-statusbar-icon", () => {
-      if (settings.get_boolean("show-statusbar-icon")) {
-        this._indicator = new OSKIndicator(this);
-        Main.panel.addToStatusArea("OSKIndicator", this._indicator);
-      } else if (this._indicator != null) {
-        this._indicator.destroy();
-        this._indicator = null;
-      }
-    });
-
-    settings.connect("changed::force-touch-input", () => {
-      if (settings.get_boolean("force-touch-input"))
-        this.currentSeat.get_touch_mode = () => true;
-      else
-        this.currentSeat.get_touch_mode = this.backup_touchMode;
-    });
+    this._settingsHandlerIds = [
+      settings.connect("changed::show-statusbar-icon", () => {
+        if (settings.get_boolean("show-statusbar-icon")) {
+          this._indicator = new OSKIndicator(this);
+          Main.panel.addToStatusArea("OSKIndicator", this._indicator);
+        } else if (this._indicator != null) {
+          this._indicator.destroy();
+          this._indicator = null;
+        }
+      }),
+      settings.connect("changed::force-touch-input", () => {
+        if (settings.get_boolean("force-touch-input"))
+          this.currentSeat.get_touch_mode = () => true;
+        else
+          this.currentSeat.get_touch_mode = this.backup_touchMode;
+      }),
+    ];
 
     Main.keyboard._syncEnabled();
 
@@ -223,6 +224,9 @@ export default class enhancedosk extends Extension {
       this._indicator = null;
     }
 
+    this._settingsHandlerIds?.forEach(id => settings.disconnect(id));
+    this._settingsHandlerIds = null;
+
     settings = null;
     this._oskA11yApplicationsSettings = null;
     this.currentSeat = null;
@@ -243,10 +247,13 @@ export default class enhancedosk extends Extension {
           let monitor = Main.layoutManager.keyboardMonitor;
           if (!monitor) return;
           this.width = monitor.width;
-          if (monitor.width > monitor.height)
-            this.height = (monitor.height * settings.get_int("landscape-height")) / 100;
-          else
-            this.height = (monitor.height * settings.get_int("portrait-height")) / 100;
+          const pct = monitor.width > monitor.height
+            ? settings.get_int("landscape-height")
+            : settings.get_int("portrait-height");
+          // Floor at the content's preferred minimum so a small percentage (or
+          // our taller augmented layout) can't clip the keys. (Native clamps too.)
+          const [minHeight] = this.get_preferred_height(-1);
+          this.height = Math.max((monitor.height * pct) / 100, minHeight);
 
           if (settings.get_boolean("show-suggestions"))
             this._suggestions?.show();
@@ -286,7 +293,23 @@ export default class enhancedosk extends Extension {
           this._eoskLayout = null;
           this._eoskRow = 0;
 
+          // The native _modifierKeys map is never reset and accumulates refs to
+          // destroyed keys across rebuilds. Because we add modifiers to every
+          // layout (not just terminals), that would leave _setModifierEnabled
+          // iterating disposed actors. Reset it; the build below repopulates it.
+          this._modifierKeys = new Map();
+
           originalMethod.call(this, groupName, purpose);
+
+          // Drop any latched modifier whose key isn't in the rebuilt layout, so
+          // native _disableAllModifiers never iterates a missing _modifierKeys
+          // entry.
+          if (this._modifiers) {
+            for (const keyval of [...this._modifiers]) {
+              if (!this._modifierKeys[keyval])
+                this._modifiers.delete(keyval);
+            }
+          }
 
           if (this._eoskMode === 'bottom' && this._layers) {
             for (const levelName in this._layers) {
