@@ -8,12 +8,8 @@ zip_filename="enhancedosk@cass00.github.io.shell-extension.zip"
 # Remove existing .zip
 rm -f "$zip_filename"
 
-# Compile gnome-shell-osk-layouts.gresource
-cd src/data/ || exit
-./compile-gresource.sh
-
 # Compile gschemas.compiled
-cd ../schemas || exit
+cd src/schemas || exit
 glib-compile-schemas .
 
 cd "$root_dir" || exit
@@ -21,8 +17,6 @@ cd "$root_dir" || exit
 # Create expected .zip folders structure
 mkdir dist
 cp LICENSE README.md src/*.js src/metadata.json dist/
-mkdir dist/data
-cp src/data/gnome-shell-osk-layouts.gresource dist/data/
 mkdir dist/schemas
 cp src/schemas/gschemas.compiled src/schemas/org.gnome.shell.extensions.enhancedosk.gschema.xml dist/schemas/
 
@@ -32,4 +26,4 @@ zip -r "../$zip_filename" ./*
 cd "$root_dir" || exit
 
 # Cleanup
-rm -r dist src/data/*.gresource src/schemas/*.compiled
+rm -r dist src/schemas/*.compiled

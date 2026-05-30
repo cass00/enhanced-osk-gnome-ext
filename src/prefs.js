@@ -35,6 +35,26 @@ export default class MyExtensionPreferences extends ExtensionPreferences {
     
     window.add(page);
 
+    // Where the extra keys are placed. 'auto' picks a bottom row in portrait
+    // and a left-hand column in landscape.
+    const POSITIONS = ['auto', 'bottom', 'left', 'right'];
+    const positionRow = new Adw.ComboRow({
+      title: _('Extra keys position'),
+      model: Gtk.StringList.new([
+        _('Automatic (portrait: bottom, landscape: left)'),
+        _('Bottom row'),
+        _('Left column'),
+        _('Right column'),
+      ]),
+      selected: Math.max(0,
+        POSITIONS.indexOf(window._settings.get_string('extra-keys-position'))),
+    });
+    positionRow.connect('notify::selected', () => {
+      window._settings.set_string('extra-keys-position',
+        POSITIONS[positionRow.selected]);
+    });
+    group.add(positionRow);
+
     const row3 = new Adw.ExpanderRow({
 			title: _('Height Keyboard')
 		});
