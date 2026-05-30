@@ -3,13 +3,20 @@
 Makes Gnome's OnScreen Keyboard more usable.
 
 Features:
-* Includes additional buttons: Arrow keys, Esc, Tab, Ctrl, Alt, Super, F1-12
+* Adds extra keys to the OSK: Esc, Tab, Ctrl, Alt, Super and arrow keys
 * Supports key combinations like `Ctrl + C`, `Alt + Tab`, `Ctrl + Shift + C`, etc.
+* Works with **every** keyboard layout automatically — the keys are grafted onto
+  whatever layout GNOME loads, so there's no per-language layout to maintain
+* Configurable placement: a bottom row, or a column down the left/right side,
+  or automatic (bottom in portrait, side column in landscape)
+* Terminal-aware: in a terminal the native layout already provides
+  Esc/Tab/Ctrl/Alt/arrows, so those are dropped and replaced with keys it lacks
+  (Home/End/PgUp/PgDn and the `` | ~ ` / - _ `` symbols)
 * Configurable keyboard size (landscape/portrait)
 * Statusbar indicator to toggle keyboard
 * Works in Gnome password modals
 
-Currently, the following layouts have extended keys: CH+FR, CH, DE, HU, ES, FR, IT, RU, UA, US.
+Supports GNOME Shell 46–50.
 
 ![Screenshot](screenshots/1.png)
 
@@ -39,14 +46,15 @@ gnome-extensions enable enhancedosk@cass00.github.io
 ```
 
 ## FAQ
-### My language layout doesn't have the additional keys.
-If the layout you're using does not have the extended keys, let me know, and I'll add them.
-Or, feel free to modify it yourself (see [/src/data/osk-layouts](https://github.com/cass00/enhanced-osk-gnome-ext/tree/master/src/data/osk-layouts) dir) and make a PR.
+### Does my language layout need extra work to get the additional keys?
+No. The extra keys are grafted onto whatever layout GNOME loads, so every
+language layout is supported automatically — including ones added in future
+GNOME releases.
 
-### How do I make a custom layout?
-You'll need to follow the manual installation process from [README](https://github.com/cass00/enhanced-osk-gnome-ext/blob/master/README.md#from-source-code),
-but before running `package-extension.sh` you'll have to make changes to your preferred layout
-(see [osk-layouts](https://github.com/cass00/enhanced-osk-gnome-ext/tree/master/src/data/osk-layouts)), then continue with the installation process.
+### Where can I change the position of the extra keys?
+In the extension preferences, under *Extra keys position*: a bottom row, a left
+or right column, or *Automatic* (bottom row in portrait, side column in
+landscape).
 
 ### I want to test this extension with a new version of Gnome.
 To install the extension on an unsupported Gnome version, you can either add desired version number to `metadata.json` file and proceed with a manual installation,
